@@ -90,6 +90,13 @@ func newListenCmd(app *App) *cobra.Command {
 				l.puppet = true
 				l.askDir = client.AskDir(app.Getenv, client.Config{URL: app.url, Token: app.token})
 				l.childEnv = []string{"SOCK_TOKEN=" + app.token, "SOCK_URL=" + app.url}
+				// an open ask of this puppet leaves the deliveries to us
+				release, err := client.HoldListen(l.askDir)
+				if err != nil {
+					l.logf("%v; an open sock ask of this puppet will take its deliveries", err)
+				} else {
+					defer release()
+				}
 			}
 			return l.Run(cmd.Context())
 		},

@@ -59,10 +59,11 @@ func testApp(t *testing.T, srv *socktest.Server) *App {
 	t.Helper()
 	r := client.DefaultRetrier()
 	r.Sleep = noSleep
+	state := filepath.Join(t.TempDir(), "state")
 	return &App{
 		Version: "test",
 		Getenv: func(k string) string {
-			return map[string]string{"SOCK_URL": srv.URL, "SOCK_TOKEN": socktest.Token}[k]
+			return map[string]string{"SOCK_URL": srv.URL, "SOCK_TOKEN": socktest.Token, "XDG_STATE_HOME": state}[k]
 		},
 		ConfigPath: filepath.Join(t.TempDir(), "absent.toml"),
 		StdinIsTTY: func() bool { return false },

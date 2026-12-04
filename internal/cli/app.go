@@ -42,6 +42,10 @@ type App struct {
 	// before it treats the stream as dead and reconnects. Zero means
 	// defaultListenIdle.
 	ListenIdle time.Duration
+	// ListenerPoll is how often an open ask, waiting on a listener's
+	// hand-off, checks that listener is still alive. Zero means
+	// defaultListenerPoll.
+	ListenerPoll time.Duration
 	// RunExec runs a listen --exec command with the message on stdin.
 	RunExec func(ctx context.Context, cmdline string, stdin []byte, env []string, stdout, stderr io.Writer) error
 

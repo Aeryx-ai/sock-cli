@@ -64,7 +64,8 @@ func newAskCmd(app *App) *cobra.Command {
 		Short: "Ask your owner as the project's puppet and print the answer",
 		Long: "Post text (the arguments, else stdin) to your owner as the puppet sock token would print, then wait for " +
 			"the owner's next message in that conversation and print its text on stdout. A sock listen running as the " +
-			"same puppet hands that answer over instead of running --exec on it. One ask per puppet is open at a time; " +
+			"same puppet hands that answer over instead of running --exec on it, and while one runs the ask opens no stream of its own, " +
+			"so the listener keeps every other delivery. One ask per puppet is open at a time; " +
 			"a second waits for the first. With no answer within --timeout it exits 2 and prints nothing on stdout. " +
 			"Like sock token it ignores --token and --url.",
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -80,7 +81,8 @@ func newAskCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ask, err := client.OpenAsk(ctx, client.AskDir(app.Getenv, cfg))
+			dir := client.AskDir(app.Getenv, cfg)
+			ask, err := client.OpenAsk(ctx, dir)
 			if err != nil {
 				return err
 			}
@@ -95,7 +97,7 @@ func newAskCmd(app *App) *cobra.Command {
 			}
 			wctx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
-			answer, err := c.Wait(wctx, q, ask.Answers(wctx))
+			answer, err := app.waitAnswer(wctx, c, q, ask.Answers(wctx), func() bool { return client.ListenerAlive(dir) })
 			if err != nil {
 				return askWaitErr(ctx, wctx, timeout, app.describe(client.Describe(err)))
 			}
@@ -104,8 +106,49 @@ func newAskCmd(app *App) *cobra.Command {
 		},
 	}
 	puppetFlags(cmd, &project, &name)
-	cmd.Flags().DurationVar(&timeout, "timeout", defaultAskTimeout, "how long to wait for the answer")
+	cmd.Flags().DurationVar(&timeout, "timeout", defaultAskTimeout, "how long to wait for the owner's answer once the question is posted; pairing and waiting for another ask of this puppet are not counted")
 	return cmd
+}
+
+// defaultListenerPoll is how often an ask waiting on a listener's hand-off
+// checks the listener is still alive.
+const defaultListenerPoll = 2 * time.Second
+
+// waitAnswer waits for q's answer. While a sock listen of the same puppet is
+// alive (listening) the ask takes the answer only from its hand-off and opens
+// no stream: a stream would lease the listener's other deliveries away for as
+// long as the ask is open. When the listener goes, it waits on its own stream
+// and the same hand-off.
+func (a *App) waitAnswer(ctx context.Context, c *sock.Client, q *sock.Question, handoff <-chan *sockv1.Message, listening func() bool) (string, error) {
+	if listening() {
+		hctx, cancel := context.WithCancel(ctx)
+		every := a.ListenerPoll
+		if every <= 0 {
+			every = defaultListenerPoll
+		}
+		go func() {
+			t := time.NewTicker(every)
+			defer t.Stop()
+			for {
+				select {
+				case <-hctx.Done():
+					return
+				case <-t.C:
+					if !listening() {
+						cancel()
+						return
+					}
+				}
+			}
+		}()
+		text, err := c.WaitHandoff(hctx, q, handoff)
+		gone := hctx.Err() != nil && ctx.Err() == nil
+		cancel()
+		if err == nil || !gone {
+			return text, err
+		}
+	}
+	return c.Wait(ctx, q, handoff)
 }
 
 // askWaitErr words Wait's error. Only wctx, the wait for the answer, running

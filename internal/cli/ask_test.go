@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -217,5 +219,125 @@ func TestAskRefusesNonPositiveTimeout(t *testing.T) {
 	}
 	if sent, _, _, _ := srv.Snapshot(); len(sent) != 0 {
 		t.Fatalf("posted %v", sent)
+	}
+}
+
+// waitFor polls cond until it holds, failing the test after 10s.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+type askResult struct {
+	out, errOut string
+	err         error
+}
+
+// startAsk runs sock ask in the background.
+func startAsk(t *testing.T, app *App, dir string) <-chan askResult {
+	res := make(chan askResult, 1)
+	go func() {
+		out, errOut, err := run(t, app, strings.NewReader("ship it?"), "ask", "--project", dir, "--timeout", "10s")
+		res <- askResult{out, errOut, err}
+	}()
+	return res
+}
+
+func registered(askDir string) func() bool {
+	return func() bool {
+		_, err := os.Stat(filepath.Join(askDir, "ask"))
+		return err == nil
+	}
+}
+
+// An open ask leaves a running listener of the same puppet its deliveries:
+// it opens no stream, the listener's --exec still runs for other
+// conversations, and the answer reaches the ask by hand-off.
+func TestAskWithALiveListenerDoesNotSubscribe(t *testing.T) {
+	srv := socktest.New(t)
+	listenApp, dir, askDir := askApp(t, srv)
+	askApp := *listenApp
+	feed := make(chan *sockv1.SubscribeResponse)
+	srv.Streams = []socktest.StreamScript{{Hold: true, Feed: feed}}
+	var (
+		mu  sync.Mutex
+		ran []string
+	)
+	listenApp.RunExec = func(_ context.Context, _ string, _ []byte, env []string, _, _ io.Writer) error {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, e := range env {
+			if id, ok := strings.CutPrefix(e, "SOCK_MESSAGE_ID="); ok {
+				ran = append(ran, id)
+			}
+		}
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	listening := make(chan error, 1)
+	root := NewRoot(listenApp)
+	root.SetArgs([]string{"listen", "--project", dir, "--exec", "x"})
+	var lout, lerr syncBuffer
+	root.SetOut(&lout)
+	root.SetErr(&lerr)
+	go func() { listening <- root.ExecuteContext(ctx) }()
+	defer func() { cancel(); <-listening }()
+	waitFor(t, "the listener", func() bool { return client.ListenerAlive(askDir) && subscribes(srv) == 1 })
+
+	res := startAsk(t, &askApp, dir)
+	waitFor(t, "the ask to register", registered(askDir))
+	feed <- socktest.Event(socktest.Text("m-3", "c-other", 1, "hi"))
+	waitFor(t, "--exec for m-3", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Contains(ran, "m-3")
+	})
+	feed <- socktest.Event(socktest.Text("m-2", "owner-dm", 2, "yes"))
+	r := <-res
+	if r.err != nil || r.out != "yes\n" {
+		t.Fatalf("ask: stdout %q stderr %q err %v; listen stderr %q", r.out, r.errOut, r.err, lerr.String())
+	}
+	if n := subscribes(srv); n != 1 {
+		t.Fatalf("%d Subscribe calls, want the listener's alone", n)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if slices.Contains(ran, "m-2") {
+		t.Fatal("--exec ran for the answer")
+	}
+}
+
+// A listener that goes away mid-ask leaves the ask to subscribe for itself.
+func TestAskSubscribesWhenTheListenerGoes(t *testing.T) {
+	srv := socktest.New(t)
+	app, dir, askDir := askApp(t, srv)
+	app.ListenerPoll = 20 * time.Millisecond
+	release, err := client.HoldListen(askDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Streams = []socktest.StreamScript{{Events: []*sockv1.SubscribeResponse{
+		socktest.Event(socktest.Text("m-2", "owner-dm", 2, "yes")),
+	}, Hold: true}}
+	res := startAsk(t, app, dir)
+	waitFor(t, "the ask to register", registered(askDir))
+	time.Sleep(100 * time.Millisecond)
+	if n := subscribes(srv); n != 0 {
+		release()
+		t.Fatalf("subscribed %d times beside a live listener", n)
+	}
+	release()
+	r := <-res
+	if r.err != nil || r.out != "yes\n" {
+		t.Fatalf("ask: stdout %q stderr %q err %v", r.out, r.errOut, r.err)
+	}
+	if n := subscribes(srv); n != 1 {
+		t.Fatalf("%d Subscribe calls, want 1", n)
 	}
 }

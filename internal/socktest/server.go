@@ -63,12 +63,14 @@ type Sent struct {
 // StreamScript is what one Subscribe connection does: send Events in order,
 // then end with End (nil means a clean close). If Hold is true the stream
 // stays open after Events until the client goes away, sending a heartbeat
-// every HeartbeatEvery when that is set.
+// every HeartbeatEvery when that is set, and each event Feed yields as it
+// arrives.
 type StreamScript struct {
 	Events         []*sockv1.SubscribeResponse
 	End            error
 	Hold           bool
 	HeartbeatEvery time.Duration
+	Feed           <-chan *sockv1.SubscribeResponse
 }
 
 // Server is the fake. Set fields before the client calls; read them after.
@@ -388,6 +390,10 @@ func (s *Server) Subscribe(ctx context.Context, _ *connect.Request[sockv1.Subscr
 				return nil
 			case <-tick:
 				if err := stream.Send(Heartbeat()); err != nil {
+					return err
+				}
+			case ev := <-script.Feed:
+				if err := stream.Send(ev); err != nil {
 					return err
 				}
 			}
