@@ -4,8 +4,9 @@
 # person runs it: a fresh HOME, no login on the box, then
 #   enrollment key  ->  sock token pairs the box, approved as the phone would
 #   ->  sock notify  ->  sock ask answered by the owner
-#   ->  sock ask with sock listen --project --exec alongside: the answer goes
-#       to the ask, not --exec  ->  cleanup leaves the hub as found.
+#   ->  sock ask with sock listen --project --exec alongside: a message in
+#       another conversation still reaches --exec during the ask, and the
+#       answer goes to the ask, not --exec  ->  cleanup leaves the hub as found.
 #
 # The phone's part (a passkey approving the pairing) is the server repo's
 # test-build `sockd dev approve-pairing`, which registers a software passkey
@@ -53,15 +54,16 @@ ok() { echo "ok: $*"; }
 owner() { SOCK_TOKEN=$OWNER_TOKEN "$SOCK" "$@"; }
 
 pids=()
-EK_DEVICE='' MK_DEVICE='' PUPPET_ID=''
+EK_DEVICE='' MK_DEVICE='' PUPPET_ID='' GROUP=''
 cleanup() {
 	for p in "${pids[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done
 	pids=()
-	# leave the hub as found: the puppet, the machine key and the enrollment key this run made
+	# leave the hub as found: the group, the puppet, the machine key and the enrollment key this run made
+	if [ -n "$GROUP" ]; then owner conversations leave "$GROUP" >/dev/null 2>&1 || true; fi
 	if [ -n "$PUPPET_ID" ]; then owner puppets erase "$PUPPET_ID" --yes >/dev/null 2>&1 || true; fi
 	if [ -n "$MK_DEVICE" ]; then owner devices revoke "$MK_DEVICE" >/dev/null 2>&1 || true; fi
 	if [ -n "$EK_DEVICE" ]; then owner devices revoke "$EK_DEVICE" >/dev/null 2>&1 || true; fi
-	PUPPET_ID='' MK_DEVICE='' EK_DEVICE=''
+	GROUP='' PUPPET_ID='' MK_DEVICE='' EK_DEVICE=''
 }
 trap 'cleanup; rm -rf "$W"' EXIT
 
@@ -167,9 +169,17 @@ ok "ask printed the owner's reply and exited 0"
 (cd "$BOX" && "$SOCK" listen --project "$BOX" --exec "cat >>'$W/exec.out'; echo >>'$W/exec.out'" >/dev/null 2>"$W/listen.err") &
 pids+=("$!")
 sleep 2
+GROUP=$(owner --json conversations group "$PUPPET_ID" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])') ||
+	fail "the owner could not make a group with the puppet"
 (cd "$BOX" && "$SOCK" ask --timeout 60s "again-$$?" >"$W/ask2.out" 2>"$W/ask2.err") &
 ASK_PID=$!
 pids+=("$ASK_PID")
+fetch_until "$W/owner.jsonl" "again-$$?" || fail "the owner never received 'again-$$?'"
+# the open ask must leave the listener its other deliveries
+owner send --conversation "$GROUP" "side-$$" >/dev/null || fail "owner send side-$$"
+for _ in $(seq 40); do grep -q "side-$$" "$W/exec.out" 2>/dev/null && break; sleep 0.25; done
+grep -q "side-$$" "$W/exec.out" 2>/dev/null || fail "listen --exec never got side-$$ while the ask was open: $(cat "$W/listen.err")"
+ok "while the ask was open, a message in another conversation reached listen --exec"
 answer "again-$$?" "yes2-$$"
 wait "$ASK_PID" || fail "ask beside listen exited $?: $(cat "$W/ask2.err")"
 [ "$(cat "$W/ask2.out")" = "yes2-$$" ] || fail "ask beside listen printed '$(cat "$W/ask2.out")', want yes2-$$"
