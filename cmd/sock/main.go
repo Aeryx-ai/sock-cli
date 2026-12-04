@@ -18,6 +18,6 @@ func main() {
 	defer stop()
 	if err := cli.NewRoot(cli.DefaultApp(version)).ExecuteContext(ctx); err != nil {
 		cli.Report(os.Stderr, err)
-		os.Exit(1)
+		os.Exit(cli.ExitCode(err))
 	}
 }

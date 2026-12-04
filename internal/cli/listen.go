@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"sync/atomic"
 	"time"
 
@@ -52,21 +53,26 @@ func newListenCmd(app *App) *cobra.Command {
 		Use:   "listen",
 		Short: "Stream messages as they arrive and acknowledge each one",
 		Long: "Stream pending and new messages. Each is printed (or passed to --exec on stdin as JSON) and then acknowledged. " +
+			"As a puppet, the owner's answer to an open sock ask of the same puppet is handed to that ask instead. " +
 			"With --exec, a message is acknowledged only if the command exits 0; a failing command is retried up to 5 times with backoff, then the message is given back to the hub for a minute (as a puppet) or stays pending for the next connection (as you). Delivery is at-least-once, so the command may see a message twice.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if project != "" && !asPuppet {
-				return errors.New("--project needs --as-puppet")
-			}
 			var (
 				c   Clients
 				err error
 			)
-			if asPuppet {
+			switch {
+			case project != "":
+				// as sock token resolves it, pairing a fresh box first
+				var cfg client.Config
+				if cfg, err = app.projectToken(cmd.Context(), project, "", cmd.ErrOrStderr()); err == nil {
+					c = client.New(cfg, app.userAgent())
+				}
+			case asPuppet:
 				// checked at start, not trusted: a service manager restarts
 				// listen, and a cached token of an erased puppet must be replaced
-				c, _, err = app.puppetClients(cmd.Context(), project, false, cmd.ErrOrStderr())
-			} else {
+				c, _, err = app.puppetClients(cmd.Context(), "", false, cmd.ErrOrStderr())
+			default:
 				c, err = app.clients()
 			}
 			if err != nil {
@@ -82,13 +88,14 @@ func newListenCmd(app *App) *cobra.Command {
 			// session token never goes: a prompt-injected child could print it.
 			if client.TokenKind(app.token) == client.KindPuppet {
 				l.puppet = true
+				l.askDir = client.AskDir(app.Getenv, client.Config{URL: app.url, Token: app.token})
 				l.childEnv = []string{"SOCK_TOKEN=" + app.token, "SOCK_URL=" + app.url}
 			}
 			return l.Run(cmd.Context())
 		},
 	}
 	cmd.Flags().BoolVar(&asPuppet, "as-puppet", false, "listen as the puppet sock-mcp would: SOCK_TOKEN, else the config file's machine_key (the project's puppet), else its puppet_token; never your login. The --exec child gets that puppet's SOCK_TOKEN and SOCK_URL")
-	cmd.Flags().StringVar(&project, "project", "", "with --as-puppet, the directory sock-mcp starts in (default: the working directory; CLAUDE_PROJECT_DIR wins when set)")
+	cmd.Flags().StringVar(&project, "project", "", "listen as that project's puppet, as sock token resolves it (pairing this machine first if it must); implies --as-puppet. CLAUDE_PROJECT_DIR wins when set")
 	cmd.Flags().StringVar(&execCmd, "exec", "", "shell command run per message, message JSON on stdin; ack on exit 0")
 	return cmd
 }
@@ -106,6 +113,8 @@ type listener struct {
 	// puppet: the listener holds a puppet token, so the hub leases it what it
 	// is sent and a message it gives up on is released, not left held.
 	puppet bool
+	// askDir is where an open sock ask as the same puppet waits for its answer.
+	askDir string
 }
 
 // logf writes a diagnostic line. A failing stderr has no recovery path.
@@ -196,6 +205,18 @@ func (l *listener) once(ctx context.Context) (bool, error) {
 }
 
 func (l *listener) handle(ctx context.Context, m *sockv1.Message) error {
+	if l.puppet {
+		// the ask acks its answer; a failed hand-off is handled here instead.
+		// No ask directory: no sock ask ever ran as this puppet here.
+		switch handed, err := client.Handoff(l.askDir, m); {
+		case errors.Is(err, fs.ErrNotExist):
+		case err != nil:
+			l.logf("message %s: hand to an open ask: %v", m.GetId(), err)
+		case handed:
+			l.logf("handed message %s to an open ask", m.GetId())
+			return nil
+		}
+	}
 	if l.exec == "" {
 		if err := l.printer.Message(l.out, m); err != nil {
 			return fmt.Errorf("print: %w (not acked)", err)

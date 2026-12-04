@@ -26,7 +26,6 @@ func newTokenCmd(app *App) *cobra.Command {
 			return err
 		},
 	}
-	cmd.Flags().StringVar(&project, "project", "", "the project directory (default: the working directory; CLAUDE_PROJECT_DIR wins when set)")
-	cmd.Flags().StringVar(&name, "name", "", "outside git, the puppet's name (default $SOCK_NAME, then the directory)")
+	puppetFlags(cmd, &project, &name)
 	return cmd
 }

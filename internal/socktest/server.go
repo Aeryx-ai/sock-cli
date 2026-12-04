@@ -308,7 +308,9 @@ func (s *Server) record(conv, text, key string) (*sockv1.Message, error) {
 		conv = "owner-dm"
 	}
 	n := int64(len(s.Sent))
-	return Text(fmt.Sprintf("m-%d", n), conv, n, text), nil
+	m := Text(fmt.Sprintf("m-%d", n), conv, n, text)
+	m.SenderId = s.Me.GetId() // the caller posted it
+	return m, nil
 }
 
 // NotifyOwner implements the generated handler.

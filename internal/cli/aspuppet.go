@@ -81,6 +81,7 @@ func (a *App) puppetConfig(project string, trustCache bool, stderr io.Writer) (c
 // else the directory), as sock-mcp resolves it. A box with no credential pairs
 // through the enrollment key first. Progress goes to stderr; the token is
 // never cached unchecked, and a result that is not a puppet token is refused.
+// Errors are worded for the puppet from here on.
 func (a *App) projectToken(ctx context.Context, project, name string, stderr io.Writer) (client.Config, error) {
 	o, err := a.puppetOptions(project, false, stderr)
 	if err != nil {
@@ -94,6 +95,7 @@ func (a *App) projectToken(ctx context.Context, project, name string, stderr io.
 	if client.TokenKind(cfg.Token) != client.KindPuppet {
 		return client.Config{}, errors.New(errSessionAsPuppet)
 	}
+	a.token, a.url = cfg.Token, cfg.URL
 	return cfg, nil
 }
 

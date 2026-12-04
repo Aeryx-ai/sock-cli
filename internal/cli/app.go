@@ -180,7 +180,7 @@ func NewRoot(app *App) *cobra.Command {
 	root.AddCommand(newLoginCmd(app), newRegisterCmd(app), newLogoutCmd(app),
 		newWhoamiCmd(app), newTermsCmd(app), newNameCmd(app), newHandleCmd(app), newAccountsCmd(app), newAccountCmd(app),
 		newDevicesCmd(app), newPuppetsCmd(app), newMachineKeyCmd(app), newEnrollmentKeyCmd(app), newTokenCmd(app), newLimitsCmd(app),
-		newConversationsCmd(app), newSendCmd(app), newListenCmd(app), newFetchCmd(app), newAckCmd(app),
+		newConversationsCmd(app), newSendCmd(app), newNotifyCmd(app), newAskCmd(app), newListenCmd(app), newFetchCmd(app), newAckCmd(app),
 		newBlockCmd(app), newUnblockCmd(app), newBlocksCmd(app), newReportCmd(app), newExportCmd(app),
 		newSettingsCmd(app), newSkillCmd(), newAgentCmd(app))
 	return root
