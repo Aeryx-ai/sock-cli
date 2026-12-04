@@ -532,7 +532,7 @@ func TestPuppetsEnsureMintsOnceAndPrintsOnlyThePath(t *testing.T) {
 		t.Fatalf("mode %v", fi.Mode())
 	}
 	creates := srv.CallsTo("CreatePuppet")
-	if len(creates) != 1 || !strings.HasPrefix(creates[0].Msg.(*sockv1.CreatePuppetRequest).GetName(), "myproj on ") {
+	if len(creates) != 1 || !strings.HasPrefix(creates[0].Msg.(*sockv1.CreatePuppetRequest).GetName(), "myproj ") {
 		t.Fatalf("creates %v", creates)
 	}
 	if got := creates[0].Header.Get("Authorization"); got != "Bearer "+socktest.MachineKeyToken {

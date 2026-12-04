@@ -176,6 +176,42 @@ func (s *Server) MintMachineKey(_ context.Context, req *connect.Request[sockv1.M
 	})
 }
 
+// MintEnrollmentKey implements the generated handler.
+func (s *Server) MintEnrollmentKey(_ context.Context, req *connect.Request[sockv1.MintEnrollmentKeyRequest]) (*connect.Response[sockv1.MintEnrollmentKeyResponse], error) {
+	if s.MintEnrollmentKeyErr != nil {
+		return nil, s.MintEnrollmentKeyErr
+	}
+	return ok(&sockv1.MintEnrollmentKeyResponse{
+		Device: Device("device-ek", "human-1", req.Msg.GetLabel()),
+		Token:  EnrollmentKeyToken,
+	})
+}
+
+// StartPairing implements the generated handler.
+func (s *Server) StartPairing(context.Context, *connect.Request[sockv1.StartPairingRequest]) (*connect.Response[sockv1.StartPairingResponse], error) {
+	return ok(&sockv1.StartPairingResponse{
+		PairingToken: "sock_pr_pairing-1_secret",
+		ExpiresAt:    timestamppb.New(time.Now().Add(10 * time.Minute)),
+		PollInterval: durationpb.New(time.Millisecond),
+	})
+}
+
+// FinishPairing implements the generated handler: PairPending pending
+// answers, then the machine key MachineKeyToken, or PAIRING_DENIED.
+func (s *Server) FinishPairing(context.Context, *connect.Request[sockv1.FinishPairingRequest]) (*connect.Response[sockv1.FinishPairingResponse], error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.PairDenied {
+		return nil, Error(connect.CodePermissionDenied, sockv1.ErrorReason_ERROR_REASON_PAIRING_DENIED)
+	}
+	if s.pairPolls++; s.pairPolls <= s.PairPending {
+		return ok(&sockv1.FinishPairingResponse{Result: &sockv1.FinishPairingResponse_Pending{Pending: &sockv1.PairingPending{}}})
+	}
+	return ok(&sockv1.FinishPairingResponse{Result: &sockv1.FinishPairingResponse_MachineKey{MachineKey: &sockv1.MachineKeyIssued{
+		Token: MachineKeyToken, Device: Device("mkdevice", "human-1", "box"),
+	}}})
+}
+
 // ListPuppets implements the generated handler.
 func (s *Server) ListPuppets(_ context.Context, req *connect.Request[sockv1.ListPuppetsRequest]) (*connect.Response[sockv1.ListPuppetsResponse], error) {
 	s.mu.Lock()

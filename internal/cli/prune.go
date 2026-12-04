@@ -8,7 +8,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/aeryx-ai/sock-cli/internal/config"
 	client "github.com/aeryx-ai/sock-client"
 	sockv1 "github.com/aeryx-ai/sock-contract/gen/go/sock/v1"
 )
@@ -21,7 +20,7 @@ func newPuppetPruneCmd(app *App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "prune",
 		Short: "Erase project puppets no machine key looks after, after confirmation",
-		Long: "List your puppets named \"<project> on <host>\" that the config file's machine_key did not make, and " +
+		Long: "List your puppets named \"<project> on <host>\" or \"<dir> <user>@<host>\" that the config file's machine_key did not make, and " +
 			"erase them, their tokens and their messages once you type yes. Those are project puppets from before " +
 			"machine keys, or of a revoked key: no key's sweep reaches them. A puppet holding a token is left out " +
 			"unless --with-tokens, since it may be in use; so are system and connector puppets. Another machine's " +
@@ -130,7 +129,7 @@ func (a *App) machineKeyPuppets(ctx context.Context, stderr io.Writer) (ids map[
 	if err != nil {
 		return nil, false, err
 	}
-	if !config.SameServer(cfg.URL, session.URL) {
+	if !client.SameServer(cfg.URL, session.URL) {
 		return nil, true, nil
 	}
 	list, err := client.NewPuppetAPI(client.New(cfg, a.userAgent()), a.Retrier).ListPuppets(ctx)

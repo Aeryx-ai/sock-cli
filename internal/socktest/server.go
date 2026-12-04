@@ -33,6 +33,10 @@ const MachineKeyToken = "sock_mk_mkdevice_mksecret"
 // then accepts.
 const MintedMachineKey = "sock_mk_device-mk_secret"
 
+// EnrollmentKeyToken is an enrollment key the fake accepts, and the one
+// MintEnrollmentKey issues.
+const EnrollmentKeyToken = "sock_ek_device-ek_secret"
+
 // HumanDeviceID is the device inside HumanToken.
 const HumanDeviceID = "0a0a0a0a-0000-4000-8000-000000000001"
 
@@ -40,7 +44,7 @@ const HumanDeviceID = "0a0a0a0a-0000-4000-8000-000000000001"
 const HumanToken = "sock_st_" + HumanDeviceID + "_humansecret"
 
 // anonymous are the methods the real server admits without a token.
-var anonymous = map[string]bool{"SignInWithApple": true, "RegisterWithApple": true, "StartTerminalSignIn": true, "FinishTerminalSignIn": true, "GetRegistrationPolicy": true, "RegisterWithEmail": true}
+var anonymous = map[string]bool{"SignInWithApple": true, "RegisterWithApple": true, "StartTerminalSignIn": true, "FinishTerminalSignIn": true, "GetRegistrationPolicy": true, "RegisterWithEmail": true, "FinishPairing": true}
 
 // Call is one unary request the fake received.
 type Call struct {
@@ -120,7 +124,14 @@ type Server struct {
 	MachineKeyPuppets []*sockv1.PuppetWithDevices
 	// MintMachineKeyErr, when set, is MintMachineKey's answer.
 	MintMachineKeyErr error
-	Blocked           []*sockv1.BlockedAccount
+	// MintEnrollmentKeyErr, when set, is MintEnrollmentKey's answer.
+	MintEnrollmentKeyErr error
+	// PairPending is how many FinishPairing polls answer "pending" before
+	// the owner approves; PairDenied makes the poll answer PAIRING_DENIED.
+	PairPending int
+	PairDenied  bool
+	pairPolls   int
+	Blocked     []*sockv1.BlockedAccount
 	// Limits are GetMe's limits; LimitRequests ListMyLimitRequests' answer.
 	Limits        *sockv1.PlanLimits
 	LimitRequests []*sockv1.LimitRequest
@@ -174,7 +185,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if a := r.Header.Get("Authorization"); a != "Bearer "+Token && a != "Bearer "+HumanToken && a != "Bearer "+MachineKeyToken && a != "Bearer sock_pt_device-new_secret" && a != "Bearer "+MintedMachineKey {
+		if a := r.Header.Get("Authorization"); a != "Bearer "+Token && a != "Bearer "+HumanToken && a != "Bearer "+MachineKeyToken && a != "Bearer sock_pt_device-new_secret" && a != "Bearer "+MintedMachineKey && a != "Bearer "+EnrollmentKeyToken {
 			err := withReason(connect.NewError(connect.CodeUnauthenticated, errors.New("token rejected")), sockv1.ErrorReason_ERROR_REASON_TOKEN_INVALID)
 			_ = connect.NewErrorWriter().Write(w, r, err)
 			return

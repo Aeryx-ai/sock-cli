@@ -12,7 +12,7 @@ import (
 
 func TestSetMessageOwnerKeepsOtherKeys(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "sock", "config.toml")
-	if err := SetMachineKey(p, "sock_mk_keep_secret", "https://hub.example", "", false); err != nil {
+	if err := client.SetMachineKey(p, "sock_mk_keep_secret", "https://hub.example", "", false); err != nil {
 		t.Fatal(err)
 	}
 	for _, on := range []bool{false, true} {
@@ -125,7 +125,7 @@ func TestRemoveCheckedToken(t *testing.T) {
 func TestReplaceMachineKey(t *testing.T) {
 	body := "url = \"https://hub.example\"\nmachine_key = \"sock_mk_newer_secret\"\n"
 	p := writeFile(t, 0o600, body)
-	if err := ReplaceMachineKey(p, "sock_mk_dead_secret", "sock_mk_minted_secret", "https://hub.example", ""); !errors.Is(err, ErrMachineKeyExists) {
+	if err := ReplaceMachineKey(p, "sock_mk_dead_secret", "sock_mk_minted_secret", "https://hub.example", ""); !errors.Is(err, client.ErrMachineKeyExists) {
 		t.Fatalf("got %v", err)
 	}
 	if b, _ := os.ReadFile(p); string(b) != body {

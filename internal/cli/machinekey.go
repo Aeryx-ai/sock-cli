@@ -102,7 +102,7 @@ func newMachineKeyUseCmd(app *App) *cobra.Command {
 			} else if err != nil {
 				return err
 			}
-			if err := config.SetMachineKey(app.ConfigPath, key, cfg.URL, cfg.AccessGate, force); errors.Is(err, config.ErrMachineKeyExists) {
+			if err := client.SetMachineKey(app.ConfigPath, key, cfg.URL, cfg.AccessGate, force); errors.Is(err, client.ErrMachineKeyExists) {
 				return fmt.Errorf("%s holds another machine_key; pass --force to replace it", app.ConfigPath)
 			} else if err != nil {
 				return err

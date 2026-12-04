@@ -45,13 +45,14 @@ func (a *App) puppetClients(ctx context.Context, project string, trustCache bool
 	return c, recheck, err
 }
 
-// puppetConfig is the credential --as-puppet speaks with, as sock-mcp loads
-// it (LoadPuppetConfig), and the options it was loaded under.
-func (a *App) puppetConfig(project string, trustCache bool, stderr io.Writer) (client.Config, client.PuppetOptions, error) {
+// puppetOptions are the options --as-puppet and sock token resolve a puppet
+// under. The server and credential come from SOCK_TOKEN or the config file, as
+// sock-mcp takes them, so --token and --url are refused.
+func (a *App) puppetOptions(project string, trustCache bool, stderr io.Writer) (client.PuppetOptions, error) {
 	if a.flagToken != "" || a.flagURL != "" {
-		return client.Config{}, client.PuppetOptions{}, errors.New("--as-puppet takes the server and credential as sock-mcp does, from SOCK_TOKEN or the config file; drop --token and --url")
+		return client.PuppetOptions{}, errors.New("--as-puppet takes the server and credential as sock-mcp does, from SOCK_TOKEN or the config file; drop --token and --url")
 	}
-	o := client.PuppetOptions{
+	return client.PuppetOptions{
 		Getenv:        a.Getenv,
 		ConfigPath:    a.ConfigPath,
 		WorkDir:       project,
@@ -59,12 +60,41 @@ func (a *App) puppetConfig(project string, trustCache bool, stderr io.Writer) (c
 		UserAgent:     a.userAgent(),
 		Log:           func(f string, args ...any) { warnf(stderr, f, args...) },
 		TrustCache:    trustCache,
+	}, nil
+}
+
+// puppetConfig is the credential --as-puppet speaks with, as sock-mcp loads
+// it (LoadPuppetConfig), and the options it was loaded under.
+func (a *App) puppetConfig(project string, trustCache bool, stderr io.Writer) (client.Config, client.PuppetOptions, error) {
+	o, err := a.puppetOptions(project, trustCache, stderr)
+	if err != nil {
+		return client.Config{}, o, err
 	}
 	cfg, err := client.LoadPuppetConfig(o)
 	if errors.Is(err, client.ErrNoPuppetCredential) {
 		return client.Config{}, o, errNoPuppetCred
 	}
 	return cfg, o, err
+}
+
+// projectToken is the project puppet's credential for name (else SOCK_NAME,
+// else the directory), as sock-mcp resolves it. A box with no credential pairs
+// through the enrollment key first. Progress goes to stderr; the token is
+// never cached unchecked, and a result that is not a puppet token is refused.
+func (a *App) projectToken(ctx context.Context, project, name string, stderr io.Writer) (client.Config, error) {
+	o, err := a.puppetOptions(project, false, stderr)
+	if err != nil {
+		return client.Config{}, err
+	}
+	o.Name = name
+	cfg, err := client.ResolvePuppet(ctx, o)
+	if err != nil {
+		return client.Config{}, a.describe(client.Describe(err))
+	}
+	if client.TokenKind(cfg.Token) != client.KindPuppet {
+		return client.Config{}, errors.New(errSessionAsPuppet)
+	}
+	return cfg, nil
 }
 
 // sessionPuppetClients speaks as the agent session's own puppet, as

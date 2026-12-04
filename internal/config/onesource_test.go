@@ -85,24 +85,5 @@ func TestRewriteParseErrorHidesContents(t *testing.T) {
 	}
 }
 
-func TestSameServer(t *testing.T) {
-	for _, c := range []struct {
-		a, b string
-		want bool
-	}{
-		{"https://x.example", "HTTPS://X.example/", true},
-		{"https://x.example/hub", "https://x.example/hub/", true},
-		{"https://x.example", "https://y.example", false},
-		{"https://x.example", "http://x.example", false},
-		{"https://x.example:8443", "https://x.example", false},
-		{"https://x.example/a", "https://x.example/b", false},
-		{"%zz", "%zz", false},
-	} {
-		if got := SameServer(c.a, c.b); got != c.want {
-			t.Errorf("SameServer(%q, %q) = %v", c.a, c.b, got)
-		}
-	}
-}
-
 // A file holding a credential names its server even without url: the
 // default, so a command at another server never sends it there.

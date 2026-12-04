@@ -112,8 +112,10 @@ An `<account>` is an account id or `@handle`.
     sock puppets token <puppet id> --label <label>
     sock puppets use <puppet id>                 mint a token and keep it as puppet_token, where sock-mcp reads it (prints no secret)
     sock puppets erase <puppet id> [--yes]
-    sock puppets prune [--yes] [--with-tokens]   # erase "<project> on <host>" puppets no machine key here made
+    sock puppets prune [--yes] [--with-tokens]   # erase "<project> on <host>" and "<dir> <user>@<host>" puppets no machine key here made
     sock machine-key create [--label <label>]    # default the short hostname; prints the key alone on stdout
+    sock enrollment-key create [--label <label>]  # default enrollment; key alone on stdout, any previous key revoked
+    sock token [--project <dir>] [--name <name>] # the project puppet's token alone on stdout; pairs this box first if needed
     sock machine-key use [--force]               # key on stdin, kept as machine_key for sock-mcp (prints no secret)
     sock limits                                  # your limits, then your requests for more
     sock limits request <key> <value> --reason <reason>   # key puppets, group-members or puppet-sends
@@ -150,6 +152,10 @@ An `<account>` is an account id or `@handle`.
 `send --as-puppet` speaks as the puppet sock-mcp would, through the same sock-client decision: `SOCK_TOKEN`, else the config file's `machine_key` (the puppet of the project in `--project`, default the working directory; `CLAUDE_PROJECT_DIR` wins when set), else its `puppet_token`. It never uses your login. A cached project puppet token is used without asking the hub first; when the hub rejects it (the puppet was erased) the token is checked, replaced and the message sent once more. Puppets of removed repositories are swept at most every 6 hours. A hook passes the directory its sock-mcp starts in, so a Codex plugin hook passes `PLUGIN_ROOT` and both land on `puppet_token`.
 
 `send --as-puppet --session <platform>:<id>` speaks as that agent session's own puppet, the one sock-mcp uses for the session: platform `claude-code` or `codex`, made with the machine key (`SOCK_TOKEN` or the file's `machine_key`; anything else is refused) on the session's first send and cached with sock-mcp's. It is named `--session-name`, else the working directory's name and the first 8 characters of the session id, and renamed when `--session-name` changes; a failed rename is said on stderr and the message still goes. `--session` and `--project` are exclusive.
+
+`sock enrollment-key create` mints your enrollment key (`sock_ek_`), which can only ask your phone to pair a box. It needs a login from the last 10 minutes and revokes any previous enrollment key, which it says on stderr; the key is alone on stdout and the device id on stderr. Put it on a box as `SOCK_ENROLL` (or an `enrollment_key` file, mode 600).
+
+`sock token` prints the project puppet's token alone on stdout, for use as a credential helper. `--project` is the directory (default the working directory; `CLAUDE_PROJECT_DIR` wins when set), as for `--as-puppet`. Outside git the puppet is `--name` (or `SOCK_NAME`), else `<directory> <user>@<host>`. On a box with no machine key it pairs through the enrollment key, saves the machine key to the config file and waits for your approval on your phone; progress goes to stderr. With nothing to pair with it exits non-zero: `no machine key: set SOCK_ENROLL to your enrollment key (Sock app, Settings, Agents)`. A declined pairing exits non-zero with `pairing denied`. It ignores `--token` and `--url`.
 
 `puppets create` and `puppets token` print the token alone on stdout so it pipes; everything else they say goes to stderr. `report --evidence` takes up to 20 messages, one per line, exactly as `sock fetch --json` printed them. `puppets prune` lists the puppets named `<project> on <host>` that the config file's `machine_key` did not make (project puppets from before machine keys, or of a revoked key), leaving out system and connector puppets and, without `--with-tokens`, any holding a token; another machine's key cannot be asked, so read the list. `puppets erase`, `puppets prune` and `account erase` ask on a terminal; off one they need `--yes` or `--confirm <handle>`.
 

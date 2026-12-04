@@ -4,17 +4,13 @@
 package config
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"unicode"
-
-	"github.com/BurntSushi/toml"
 
 	client "github.com/aeryx-ai/sock-client"
 )
@@ -76,7 +72,7 @@ func Load(s Sources) (Config, error) {
 	}
 	// The file's gate goes only to the file's server.
 	c.AccessGate = s.Getenv("SOCK_ACCESS_GATE")
-	if c.AccessGate == "" && SameServer(c.URL, fileURL) {
+	if c.AccessGate == "" && client.SameServer(c.URL, fileURL) {
 		c.AccessGate = fileGate
 	}
 	// A trailing newline from a secret file or `$(cat ...)` is not part of the value.
@@ -104,9 +100,9 @@ func Load(s Sources) (Config, error) {
 // server other than fileURL and fileGate, or "" when none does.
 func mixedSources(s Sources, fileURL, fileGate string) string {
 	switch {
-	case s.FlagURL != "" && !SameServer(s.FlagURL, fileURL):
+	case s.FlagURL != "" && !client.SameServer(s.FlagURL, fileURL):
 		return "--url names another server"
-	case s.Getenv("SOCK_URL") != "" && !SameServer(s.Getenv("SOCK_URL"), fileURL):
+	case s.Getenv("SOCK_URL") != "" && !client.SameServer(s.Getenv("SOCK_URL"), fileURL):
 		return "SOCK_URL names another server"
 	case s.Getenv("SOCK_ACCESS_GATE") != "" && strings.TrimSpace(s.Getenv("SOCK_ACCESS_GATE")) != fileGate:
 		return "SOCK_ACCESS_GATE names another gate"
@@ -161,7 +157,7 @@ var ErrTokenExists = errors.New("config file already holds a token")
 // server the token was minted at, are written beside it where the file has
 // none (url only when it is not DefaultURL); a file naming another is refused.
 func SetNewToken(path, token, url, gate string) error {
-	return rewrite(path, func(m map[string]any) error {
+	return client.RewriteConfig(path, func(m map[string]any) error {
 		if s, _ := m["token"].(string); strings.TrimSpace(s) != "" {
 			return ErrTokenExists
 		}
@@ -188,41 +184,22 @@ func SetNewToken(path, token, url, gate string) error {
 // has is left alone: PuppetFileConflict refuses before a token is minted for a
 // different one.
 func SetPuppetToken(path, token, url, gate string) error {
-	return rewrite(path, func(m map[string]any) error {
+	return client.RewriteConfig(path, func(m map[string]any) error {
 		m["puppet_token"] = token
 		fillServer(m, url, gate)
 		return nil
 	})
 }
 
-// ErrMachineKeyExists means the config file already holds another machine key.
-var ErrMachineKeyExists = errors.New("config file already holds another machine_key")
-
-// SetMachineKey writes the machine key sock-mcp reads into the config file
-// under machine_key, keeping every other key and filling url and gate like
-// SetPuppetToken. Another machine key already there is ErrMachineKeyExists
-// unless force; the same one is left as it is. A file naming another url or
-// gate is refused, as PuppetFileConflict says.
-func SetMachineKey(path, key, url, gate string, force bool) error {
-	return writeMachineKey(path, key, url, gate, func(held string) bool { return force || held == "" })
-}
-
-// ReplaceMachineKey is SetMachineKey replacing old, the key found rejected
-// ("" when the file held none): another key written since is
-// ErrMachineKeyExists, so a newer one is kept.
+// ReplaceMachineKey is client.SetMachineKey replacing old, the key found
+// rejected ("" when the file held none): another key written since is
+// client.ErrMachineKeyExists, so a newer one is kept. It writes like
+// client.SetMachineKey, on the file as read for the rewrite.
 func ReplaceMachineKey(path, old, key, url, gate string) error {
-	return writeMachineKey(path, key, url, gate, func(held string) bool { return held == old })
-}
-
-// writeMachineKey writes key unless the file holds another one that may not
-// be replaced, decided on the file as read for the rewrite.
-func writeMachineKey(path, key, url, gate string, mayReplace func(held string) bool) error {
-	return rewrite(path, func(m map[string]any) error {
-		if s, _ := m["machine_key"].(string); strings.TrimSpace(s) != key && !mayReplace(strings.TrimSpace(s)) {
-			return ErrMachineKeyExists
+	return client.RewriteConfig(path, func(m map[string]any) error {
+		if s, _ := m["machine_key"].(string); strings.TrimSpace(s) != key && strings.TrimSpace(s) != old {
+			return client.ErrMachineKeyExists
 		}
-		// on the file as rewritten: a url written since any earlier check
-		// is never paired with this key
 		fileURL, _ := m["url"].(string)
 		fileGate, _ := m["access_gate"].(string)
 		if why := serverConflict(fileURL, fileGate, url, gate); why != "" {
@@ -280,7 +257,7 @@ func SwitchServer(path string, checked client.FileConfig) (string, error) {
 		return "", fmt.Errorf("config: close %s: %w", backup, err)
 	}
 	held := map[string]string{"url": checked.URL, "access_gate": checked.AccessGate, "token": checked.Token, "puppet_token": checked.PuppetToken, "machine_key": checked.MachineKey}
-	return backup, rewrite(path, func(m map[string]any) error {
+	return backup, client.RewriteConfig(path, func(m map[string]any) error {
 		for k, v := range held {
 			if s, _ := m[k].(string); strings.TrimSpace(s) != strings.TrimSpace(v) {
 				return ErrTokenChanged
@@ -295,7 +272,7 @@ func SwitchServer(path string, checked client.FileConfig) (string, error) {
 // keeping every credential, while the file still names old; otherwise
 // ErrTokenChanged.
 func RenameURL(path, old, now string) error {
-	return rewrite(path, func(m map[string]any) error {
+	return client.RewriteConfig(path, func(m map[string]any) error {
 		if s, _ := m["url"].(string); s != old {
 			return ErrTokenChanged
 		}
@@ -307,7 +284,7 @@ func RenameURL(path, old, now string) error {
 // serverConflict says why a credential for url and gate cannot sit in a file
 // naming fileURL and fileGate, or "" when it can.
 func serverConflict(fileURL, fileGate, url, gate string) string {
-	if fileURL != "" && !SameServer(fileURL, url) {
+	if fileURL != "" && !client.SameServer(fileURL, url) {
 		return "the config file's url differs from the server this command is using; unset SOCK_URL and --url, or change url in the file"
 	}
 	if fileGate != "" && fileGate != gate {
@@ -342,7 +319,7 @@ func removeKey(path, key string, may func(held string) bool) error {
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	return rewrite(path, func(m map[string]any) error {
+	return client.RewriteConfig(path, func(m map[string]any) error {
 		if s, _ := m[key].(string); !may(strings.TrimSpace(s)) {
 			return ErrTokenChanged
 		}
@@ -355,7 +332,7 @@ func removeKey(path, key string, may func(held string) bool) error {
 // machine_key, while token is still there and dest is empty or holds the same
 // value; otherwise ErrTokenChanged and nothing changes.
 func MoveToken(path, token, dest string) error {
-	return rewrite(path, func(m map[string]any) error {
+	return client.RewriteConfig(path, func(m map[string]any) error {
 		held, _ := m["token"].(string)
 		there, _ := m[dest].(string)
 		if strings.TrimSpace(held) != token || strings.TrimSpace(there) != "" && strings.TrimSpace(there) != token {
@@ -371,7 +348,7 @@ func MoveToken(path, token, dest string) error {
 // message the owner without the owner writing first, keeping every other key.
 // Written like SetNewToken.
 func SetMessageOwner(path string, on bool) error {
-	return rewrite(path, func(m map[string]any) error {
+	return client.RewriteConfig(path, func(m map[string]any) error {
 		m["message_owner"] = on
 		return nil
 	})
@@ -414,7 +391,7 @@ func SetURL(path, url string) error {
 	if err := client.Validate(client.Config{URL: url, Token: anonymousToken}); err != nil {
 		return err
 	}
-	return rewrite(path, func(m map[string]any) error {
+	return client.RewriteConfig(path, func(m map[string]any) error {
 		fileURL, _ := m["url"].(string)
 		if fileURL == "" {
 			fileURL = DefaultURL
@@ -428,67 +405,10 @@ func SetURL(path, url string) error {
 		if len(held.keys) > 0 {
 			return held
 		}
-		if g, _ := m["access_gate"].(string); strings.TrimSpace(g) != "" && !SameServer(fileURL, url) {
+		if g, _ := m["access_gate"].(string); strings.TrimSpace(g) != "" && !client.SameServer(fileURL, url) {
 			return fmt.Errorf("the config file's access_gate belongs to %s; remove access_gate from the file first", fileURL)
 		}
 		m["url"] = url
 		return nil
 	})
-}
-
-func rewrite(path string, edit func(map[string]any) error) error {
-	if path == "" {
-		return errors.New("config: no config path: set XDG_CONFIG_HOME or HOME")
-	}
-	m := map[string]any{}
-	if _, err := toml.DecodeFile(path, &m); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return client.ParseError(path, err)
-	}
-	if err := edit(m); err != nil {
-		return err
-	}
-	var buf bytes.Buffer
-	if err := toml.NewEncoder(&buf).Encode(m); err != nil {
-		return fmt.Errorf("config: encode: %w", err)
-	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("config: %w", err)
-	}
-	// sock's own directory: tighten it if it was created looser.
-	if err := os.Chmod(dir, 0o700); err != nil {
-		return fmt.Errorf("config: %w", err)
-	}
-	tmp, err := os.CreateTemp(dir, ".config-*.toml") // created 0600
-	if err != nil {
-		return fmt.Errorf("config: %w", err)
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }() // no-op after the rename
-	if _, err := tmp.Write(buf.Bytes()); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("config: write %s: %w", tmp.Name(), err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("config: sync %s: %w", tmp.Name(), err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("config: close %s: %w", tmp.Name(), err)
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return fmt.Errorf("config: replace %s: %w", path, err)
-	}
-	return nil
-}
-
-// SameServer reports whether two server URLs name one server: scheme and host
-// without case, the path without a trailing slash.
-func SameServer(a, b string) bool {
-	ua, errA := url.Parse(a)
-	ub, errB := url.Parse(b)
-	if errA != nil || errB != nil {
-		return false
-	}
-	return strings.EqualFold(ua.Scheme, ub.Scheme) && strings.EqualFold(ua.Host, ub.Host) &&
-		strings.TrimRight(ua.Path, "/") == strings.TrimRight(ub.Path, "/")
 }

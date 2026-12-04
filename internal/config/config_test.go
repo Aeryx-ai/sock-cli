@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	client "github.com/aeryx-ai/sock-client"
 )
 
 func env(m map[string]string) func(string) string {
@@ -96,7 +94,7 @@ func TestValidation(t *testing.T) {
 		{"no token", "https://x.example", "", "no token"},
 		{"whitespace only token", "https://x.example", " \t\n", "no token"},
 		{"internal whitespace token", "https://x.example", "sock_pt_abc def", "whitespace"},
-		{"bad prefix", "https://x.example", "ghp_abc", "token must start with sock_pt_, sock_st_ or sock_mk_"},
+		{"bad prefix", "https://x.example", "ghp_abc", "token must start with sock_pt_, sock_st_, sock_mk_ or sock_ek_"},
 		{"plain http remote", "http://x.example", tok, "https"},
 		{"http loopback ok", "http://127.0.0.1:9", tok, ""},
 		{"http localhost ok", "http://localhost:9", tok, ""},
@@ -305,41 +303,5 @@ func TestSetNewTokenRefusesExistingToken(t *testing.T) {
 	}
 	if tok, _ := FileToken(fresh); tok != "sock_st_dev_secret" {
 		t.Fatalf("token %q", tok)
-	}
-}
-
-// The machine key sock-mcp reads when its environment has none
-func TestSetMachineKeyRefusesAnotherWithoutForce(t *testing.T) {
-	p := writeFile(t, 0o600, "token = \"sock_st_h_secret\"\nmachine_key = \"sock_mk_old_secret\"\n")
-	if err := SetMachineKey(p, "sock_mk_new_secret", "https://x.example", "", false); !errors.Is(err, ErrMachineKeyExists) {
-		t.Fatalf("got %v, want ErrMachineKeyExists", err)
-	}
-	if f, _ := client.LoadFileConfig(p); f.MachineKey != "sock_mk_old_secret" {
-		t.Fatalf("overwritten: %+v", f)
-	}
-	if err := SetMachineKey(p, "sock_mk_old_secret", "https://x.example", "", false); err != nil {
-		t.Fatalf("the same key again: %v", err)
-	}
-	if err := SetMachineKey(p, "sock_mk_new_secret", "https://x.example", "g", true); err != nil {
-		t.Fatalf("--force: %v", err)
-	}
-	f, err := client.LoadFileConfig(p)
-	if err != nil || f.MachineKey != "sock_mk_new_secret" || f.Token != "sock_st_h_secret" || f.URL != "https://x.example" || f.AccessGate != "g" {
-		t.Fatalf("file %+v, %v", f, err)
-	}
-	assertMode(t, p, 0o600)
-}
-
-// security review 2: the url and gate check runs on the file as rewritten, so
-// a url written since an earlier check is never paired with this key
-func TestSetMachineKeyRefusesAnotherServer(t *testing.T) {
-	for _, body := range []string{"url = \"https://other.example\"\n", "access_gate = \"other\"\n"} {
-		p := writeFile(t, 0o600, body)
-		if err := SetMachineKey(p, "sock_mk_new_secret", "https://x.example", "g", true); err == nil || strings.Contains(err.Error(), "sock_mk_") {
-			t.Fatalf("%q: %v", body, err)
-		}
-		if b, _ := os.ReadFile(p); string(b) != body {
-			t.Fatalf("file changed: %q", b)
-		}
 	}
 }

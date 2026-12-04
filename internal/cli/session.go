@@ -376,7 +376,7 @@ func (a *App) switchServer(cmd *cobra.Command, cfg config.Config) error {
 	if file.URL == "" && len(creds) > 0 {
 		file.URL = config.DefaultURL
 	}
-	if (file.URL == "" || config.SameServer(file.URL, cfg.URL)) && (file.AccessGate == "" || file.AccessGate == cfg.AccessGate) {
+	if (file.URL == "" || client.SameServer(file.URL, cfg.URL)) && (file.AccessGate == "" || file.AccessGate == cfg.AccessGate) {
 		return nil
 	}
 	if file.URL == "" {
@@ -573,7 +573,7 @@ func (a *App) keepMachineKey(cmd *cobra.Command, cfg config.Config, session stri
 		return
 	}
 	// dead "" fills an empty machine_key only
-	if err := config.ReplaceMachineKey(a.ConfigPath, dead, res.GetToken(), cfg.URL, cfg.AccessGate); errors.Is(err, config.ErrMachineKeyExists) {
+	if err := config.ReplaceMachineKey(a.ConfigPath, dead, res.GetToken(), cfg.URL, cfg.AccessGate); errors.Is(err, client.ErrMachineKeyExists) {
 		warnf(stderr, "a newer machine key is in the config file, so it was kept; revoke the one just minted with sock devices revoke %s", res.GetDevice().GetId())
 		return
 	} else if err != nil {
@@ -693,7 +693,7 @@ var hubAliases = map[string]string{"https://api.sock.aeryx.ai": config.DefaultUR
 // currentHub is u under its current name.
 func currentHub(u string) string {
 	for old, now := range hubAliases {
-		if config.SameServer(u, old) {
+		if client.SameServer(u, old) {
 			return now
 		}
 	}
