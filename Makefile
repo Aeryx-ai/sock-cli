@@ -3,7 +3,7 @@ LDFLAGS := -X main.version=$(VERSION)
 GO_LICENSES := go run github.com/google/go-licenses/v2@v2.0.1
 
 .DEFAULT_GOAL := build
-.PHONY: build test install redeploy check lint fmt vet tidy licenses e2e-selfreg dist agent-assets
+.PHONY: build test install redeploy check lint fmt vet tidy licenses e2e-selfreg e2e-headless dist agent-assets
 
 # go.mod pins sock-contract and sock-client by tag; the Go proxy fetches
 # them. To build against local checkouts instead, use an untracked go.work
@@ -56,6 +56,15 @@ agent-assets:
 # SOCK_MCP defaults to the sock-mcp on PATH.
 e2e-selfreg: build
 	SOCK=$(CURDIR)/bin/sock scripts/e2e-selfreg.sh
+
+# Headless agents end to end against the local dev hub: enrollment key, sock
+# token pairing (approved by the server checkout's test-build sockd dev
+# approve-pairing), notify, ask, ask beside listen --exec. Not part of check:
+# it needs the hub up (make -C ../server dev-up) and that checkout's
+# bin/sockd-dev (SOCK_SERVER_DIR, default ../server). It reseeds the hub's
+# sessions first, which revokes the seeded owner's older sessions.
+e2e-headless: build
+	SOCK=$(CURDIR)/bin/sock scripts/headless-e2e.sh
 
 # dist cross-builds the release archives publish-release.sh uploads, one per
 # platform, all at once: sock-<os>-<arch>.tar.gz (.zip on Windows) holding the
