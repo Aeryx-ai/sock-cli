@@ -189,3 +189,33 @@ func TestListenProjectImpliesAsPuppet(t *testing.T) {
 		t.Fatalf("child env %v", env)
 	}
 }
+
+// Only the wait running out is "no answer": an RPC that timed out on its own
+// (the answer's ack, say) is a plain error.
+func TestAskWaitErr(t *testing.T) {
+	rpc := fmt.Errorf("ack: %w", context.DeadlineExceeded)
+	live := context.Background()
+	if err := askWaitErr(live, live, time.Second, rpc); ExitCode(err) != 1 || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("RPC timeout became %v (exit %d)", err, ExitCode(err))
+	}
+	expired, cancel := context.WithTimeout(live, 0)
+	defer cancel()
+	<-expired.Done()
+	if err := askWaitErr(live, expired, time.Second, expired.Err()); ExitCode(err) != 2 || err.Error() != "ask: no answer within 1s" {
+		t.Fatalf("wait timeout became %v", err)
+	}
+}
+
+func TestAskRefusesNonPositiveTimeout(t *testing.T) {
+	srv := socktest.New(t)
+	app, dir, _ := askApp(t, srv)
+	for _, d := range []string{"0s", "-1s"} {
+		out, _, err := run(t, app, strings.NewReader("ship it?"), "ask", "--project", dir, "--timeout", d)
+		if out != "" || ExitCode(err) != 1 || !strings.Contains(err.Error(), "--timeout must be positive") {
+			t.Fatalf("%s: stdout %q err %v", d, out, err)
+		}
+	}
+	if sent, _, _, _ := srv.Snapshot(); len(sent) != 0 {
+		t.Fatalf("posted %v", sent)
+	}
+}

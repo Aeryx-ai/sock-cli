@@ -68,6 +68,9 @@ func newAskCmd(app *App) *cobra.Command {
 			"a second waits for the first. With no answer within --timeout it exits 2 and prints nothing on stdout. " +
 			"Like sock token it ignores --token and --url.",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if timeout <= 0 {
+				return fmt.Errorf("--timeout must be positive, got %s", timeout)
+			}
 			text, err := readText(args, cmd.InOrStdin(), app.StdinIsTTY())
 			if err != nil {
 				return err
@@ -94,10 +97,7 @@ func newAskCmd(app *App) *cobra.Command {
 			defer cancel()
 			answer, err := c.Wait(wctx, q, ask.Answers(wctx))
 			if err != nil {
-				if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-					return fmt.Errorf("%w within %s", errAskTimeout, timeout)
-				}
-				return app.describe(client.Describe(err))
+				return askWaitErr(ctx, wctx, timeout, app.describe(client.Describe(err)))
 			}
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), term(answer, true))
 			return err
@@ -106,6 +106,16 @@ func newAskCmd(app *App) *cobra.Command {
 	puppetFlags(cmd, &project, &name)
 	cmd.Flags().DurationVar(&timeout, "timeout", defaultAskTimeout, "how long to wait for the answer")
 	return cmd
+}
+
+// askWaitErr words Wait's error. Only wctx, the wait for the answer, running
+// out is "no answer": an RPC that timed out on its own (the answer's ack, say)
+// stays a plain error, and Ctrl-C (ctx ended) is not a timeout.
+func askWaitErr(ctx, wctx context.Context, timeout time.Duration, err error) error {
+	if ctx.Err() == nil && wctx.Err() == context.DeadlineExceeded {
+		return fmt.Errorf("%w within %s", errAskTimeout, timeout)
+	}
+	return err
 }
 
 // releaseLeftovers gives back at once what a listener handed this ask but it

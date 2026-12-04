@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"sync/atomic"
 	"time"
 
@@ -206,10 +205,8 @@ func (l *listener) once(ctx context.Context) (bool, error) {
 
 func (l *listener) handle(ctx context.Context, m *sockv1.Message) error {
 	if l.puppet {
-		// the ask acks its answer; a failed hand-off is handled here instead.
-		// No ask directory: no sock ask ever ran as this puppet here.
+		// the ask acks its answer; a failed hand-off is handled here instead
 		switch handed, err := client.Handoff(l.askDir, m); {
-		case errors.Is(err, fs.ErrNotExist):
 		case err != nil:
 			l.logf("message %s: hand to an open ask: %v", m.GetId(), err)
 		case handed:
