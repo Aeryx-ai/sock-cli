@@ -122,19 +122,3 @@ func TestRemoveCheckedToken(t *testing.T) {
 
 // A machine key is replaced only while the file still holds the rejected
 // one: a newer one written since is kept.
-func TestReplaceMachineKey(t *testing.T) {
-	body := "url = \"https://hub.example\"\nmachine_key = \"sock_mk_newer_secret\"\n"
-	p := writeFile(t, 0o600, body)
-	if err := ReplaceMachineKey(p, "sock_mk_dead_secret", "sock_mk_minted_secret", "https://hub.example", ""); !errors.Is(err, client.ErrMachineKeyExists) {
-		t.Fatalf("got %v", err)
-	}
-	if b, _ := os.ReadFile(p); string(b) != body {
-		t.Fatalf("file changed to %q", b)
-	}
-	if err := ReplaceMachineKey(p, "sock_mk_newer_secret", "sock_mk_minted_secret", "https://hub.example", ""); err != nil {
-		t.Fatal(err)
-	}
-	if f, _ := client.LoadFileConfig(p); f.MachineKey != "sock_mk_minted_secret" {
-		t.Fatalf("%+v", f)
-	}
-}

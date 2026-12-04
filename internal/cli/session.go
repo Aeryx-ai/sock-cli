@@ -573,7 +573,7 @@ func (a *App) keepMachineKey(cmd *cobra.Command, cfg config.Config, session stri
 		return
 	}
 	// dead "" fills an empty machine_key only
-	if err := config.ReplaceMachineKey(a.ConfigPath, dead, res.GetToken(), cfg.URL, cfg.AccessGate); errors.Is(err, client.ErrMachineKeyExists) {
+	if err := client.ReplaceMachineKey(a.ConfigPath, dead, res.GetToken(), cfg.URL, cfg.AccessGate); errors.Is(err, client.ErrMachineKeyExists) {
 		warnf(stderr, "a newer machine key is in the config file, so it was kept; revoke the one just minted with sock devices revoke %s", res.GetDevice().GetId())
 		return
 	} else if err != nil {
