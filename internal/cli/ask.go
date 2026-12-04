@@ -41,7 +41,7 @@ func ExitCode(err error) int {
 // projectSDK resolves the project's puppet as sock token does and builds the
 // SDK client that speaks as it.
 func (a *App) projectSDK(ctx context.Context, project, name string, stderr io.Writer) (client.Config, *sock.Client, error) {
-	cfg, err := a.projectToken(ctx, project, name, stderr)
+	cfg, err := a.projectToken(ctx, project, name, true, stderr)
 	if err != nil {
 		return client.Config{}, nil, err
 	}

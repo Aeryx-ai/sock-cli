@@ -12,15 +12,29 @@ import (
 	client "github.com/aeryx-ai/sock-client"
 )
 
-// The --as-puppet refusals are fixed text a hook can match; neither names a
+// The --as-puppet refusals are fixed text a hook can match; none names a
 // secret or a path.
 const (
 	errNoPuppetCredential = "send --as-puppet: no puppet credential; set SOCK_TOKEN, or run sock machine-key use or sock puppets use"
-	errSessionAsPuppet    = "send --as-puppet: SOCK_TOKEN is a human session, not a puppet token or machine key"
 	errSessionNeedsKey    = "send --as-puppet --session: a session's puppet is made with a machine key (SOCK_TOKEN or the config file's machine_key); run sock machine-key use"
 )
 
 var errNoPuppetCred = errors.New(errNoPuppetCredential)
+
+// notAPuppet refuses a credential that resolved to something other than a
+// puppet token, naming its kind (only SOCK_TOKEN can hold one), never its
+// value.
+func notAPuppet(tok string) error {
+	return fmt.Errorf("send --as-puppet: SOCK_TOKEN holds %s, not a puppet token or machine key", article(client.TokenKind(tok).String()))
+}
+
+// article is s after "a" or "an".
+func article(s string) string {
+	if strings.ContainsRune("aeiou", rune(s[0])) {
+		return "an " + s
+	}
+	return "a " + s
+}
 
 // puppetClients speaks as the puppet sock-mcp would in project (the directory
 // sock-mcp starts in; "" is the working directory): sock-client's
@@ -72,6 +86,10 @@ func (a *App) puppetConfig(project string, trustCache bool, stderr io.Writer) (c
 		return client.Config{}, o, err
 	}
 	cfg, err := client.LoadPuppetConfig(o)
+	if errors.Is(err, client.ErrUnpaired) {
+		// never pairs here: a hook or a listener must not wait on the phone
+		return client.Config{}, o, fmt.Errorf("send --as-puppet: %w", err)
+	}
 	if errors.Is(err, client.ErrNoPuppetCredential) {
 		return client.Config{}, o, errNoPuppetCred
 	}
@@ -79,22 +97,24 @@ func (a *App) puppetConfig(project string, trustCache bool, stderr io.Writer) (c
 }
 
 // projectToken is the project puppet's credential for name (else SOCK_NAME,
-// else the directory), as sock-mcp resolves it. A box with no credential pairs
-// through the enrollment key first. Progress goes to stderr; the token is
-// never cached unchecked, and a result that is not a puppet token is refused.
-// Errors are worded for the puppet from here on.
-func (a *App) projectToken(ctx context.Context, project, name string, stderr io.Writer) (client.Config, error) {
+// else the directory), as sock-mcp resolves it. With pair, a box with no
+// credential pairs through the enrollment key first; without, it fails saying
+// to run sock token. Progress goes to stderr; the token is never cached
+// unchecked, and a result that is not a puppet token is refused. Errors are
+// worded for the puppet from here on.
+func (a *App) projectToken(ctx context.Context, project, name string, pair bool, stderr io.Writer) (client.Config, error) {
 	o, err := a.puppetOptions(project, false, stderr)
 	if err != nil {
 		return client.Config{}, err
 	}
 	o.Name = name
+	o.NoPair = !pair
 	cfg, err := client.ResolvePuppet(ctx, o)
 	if err != nil {
 		return client.Config{}, a.describe(client.Describe(err))
 	}
 	if client.TokenKind(cfg.Token) != client.KindPuppet {
-		return client.Config{}, errors.New(errSessionAsPuppet)
+		return client.Config{}, notAPuppet(cfg.Token)
 	}
 	a.token, a.url = cfg.Token, cfg.URL
 	return cfg, nil
@@ -157,7 +177,7 @@ func (a *App) projectPuppetClients(ctx context.Context, cfg client.Config, o cli
 		return Clients{}, err
 	}
 	if client.TokenKind(cfg.Token) != client.KindPuppet {
-		return Clients{}, errors.New(errSessionAsPuppet)
+		return Clients{}, notAPuppet(cfg.Token)
 	}
 	a.token, a.url = cfg.Token, cfg.URL
 	return client.New(cfg, a.userAgent()), nil

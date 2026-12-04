@@ -117,7 +117,7 @@ func TestSendAsPuppetRefusesASessionToken(t *testing.T) {
 	srv := socktest.New(t)
 	app := puppetApp(t, srv, map[string]string{"SOCK_URL": srv.URL, "SOCK_TOKEN": socktest.HumanToken}, "")
 	_, _, err := run(t, app, strings.NewReader("hi"), "send", "--as-puppet")
-	if err == nil || err.Error() != "send --as-puppet: SOCK_TOKEN is a human session, not a puppet token or machine key" {
+	if err == nil || err.Error() != "send --as-puppet: SOCK_TOKEN holds a session token, not a puppet token or machine key" {
 		t.Fatalf("err = %v", err)
 	}
 	if len(srv.Calls) != 0 {
@@ -506,5 +506,59 @@ func TestSendAsPuppetSessionRenameFailureDoesNotFailTheSend(t *testing.T) {
 	}
 	if n := len(notifiedAs(srv)); n != 2 {
 		t.Fatalf("%d sends", n)
+	}
+}
+
+const pairFirst = "no machine key: run sock token once to pair this machine (needs SOCK_ENROLL)"
+
+// a listener never pairs: a service manager restarts it, and a denial or an
+// expiry would prompt the phone again on every restart
+func TestListenNeverPairs(t *testing.T) {
+	for _, args := range [][]string{{"--project", ""}, {"--as-puppet"}} {
+		srv := socktest.New(t)
+		app, dir := tokenApp(t, srv, map[string]string{"SOCK_ENROLL": socktest.EnrollmentKeyToken})
+		if args[0] == "--project" {
+			args = []string{"--project", dir}
+		}
+		_, _, err := listenUntil(t, app, func() bool { return false }, append(args, "--exec", "x")...)
+		if err == nil || !strings.Contains(err.Error(), pairFirst) || strings.Contains(err.Error(), "sock_ek_") {
+			t.Fatalf("%v: err = %v", args, err)
+		}
+		if n := len(srv.CallsTo("StartPairing")); n != 0 {
+			t.Fatalf("%v: StartPairing called %d times", args, n)
+		}
+	}
+}
+
+// send --as-puppet with an enrollment key at hand says how to pair
+func TestSendAsPuppetSaysHowToPair(t *testing.T) {
+	srv := socktest.New(t)
+	app, dir := tokenApp(t, srv, map[string]string{"SOCK_ENROLL": socktest.EnrollmentKeyToken})
+	_, _, err := run(t, app, strings.NewReader("hi"), "send", "--as-puppet", "--project", dir)
+	if err == nil || err.Error() != "send --as-puppet: "+pairFirst {
+		t.Fatalf("err = %v", err)
+	}
+	if n := len(srv.CallsTo("StartPairing")); n != 0 {
+		t.Fatalf("StartPairing called %d times", n)
+	}
+}
+
+// listen --project --name speaks as the puppet sock ask --name does
+func TestListenName(t *testing.T) {
+	srv := socktest.New(t)
+	app, dir := tokenApp(t, srv, map[string]string{"SOCK_TOKEN": socktest.MachineKeyToken})
+	execEnv(t, app, srv, "--project", dir, "--name", "backup")
+	if req := lastRequest[*sockv1.CreatePuppetRequest](t, srv, "CreatePuppet"); req.GetName() != "backup" {
+		t.Fatalf("puppet %q", req.GetName())
+	}
+}
+
+// the refusal names the credential's kind, never its value
+func TestTokenNamesANonPuppetCredentialsKind(t *testing.T) {
+	srv := socktest.New(t)
+	app, dir := tokenApp(t, srv, map[string]string{"SOCK_TOKEN": socktest.EnrollmentKeyToken})
+	_, _, err := run(t, app, nil, "token", "--project", dir)
+	if err == nil || err.Error() != "send --as-puppet: SOCK_TOKEN holds an enrollment key, not a puppet token or machine key" {
+		t.Fatalf("err = %v", err)
 	}
 }

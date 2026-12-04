@@ -45,8 +45,8 @@ var errStreamIdle = errors.New("no message or heartbeat")
 
 func newListenCmd(app *App) *cobra.Command {
 	var (
-		execCmd, project string
-		asPuppet         bool
+		execCmd, project, name string
+		asPuppet               bool
 	)
 	cmd := &cobra.Command{
 		Use:   "listen",
@@ -61,10 +61,11 @@ func newListenCmd(app *App) *cobra.Command {
 				err error
 			)
 			switch {
-			case project != "":
-				// as sock token resolves it, pairing a fresh box first
+			case project != "" || name != "":
+				// as sock token resolves it, but never pairing: a service
+				// manager restarts listen, and each start would prompt the phone
 				var cfg client.Config
-				if cfg, err = app.projectToken(cmd.Context(), project, "", cmd.ErrOrStderr()); err == nil {
+				if cfg, err = app.projectToken(cmd.Context(), project, name, false, cmd.ErrOrStderr()); err == nil {
 					c = client.New(cfg, app.userAgent())
 				}
 			case asPuppet:
@@ -94,7 +95,8 @@ func newListenCmd(app *App) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&asPuppet, "as-puppet", false, "listen as the puppet sock-mcp would: SOCK_TOKEN, else the config file's machine_key (the project's puppet), else its puppet_token; never your login. The --exec child gets that puppet's SOCK_TOKEN and SOCK_URL")
-	cmd.Flags().StringVar(&project, "project", "", "listen as that project's puppet, as sock token resolves it (pairing this machine first if it must); implies --as-puppet. CLAUDE_PROJECT_DIR wins when set")
+	cmd.Flags().StringVar(&project, "project", "", "listen as that project's puppet, as sock token resolves it, with the machine key sock token paired (listen never pairs); implies --as-puppet. CLAUDE_PROJECT_DIR wins when set")
+	cmd.Flags().StringVar(&name, "name", "", "outside git, the puppet's name, as for sock ask (default $SOCK_NAME, then the directory); implies --as-puppet")
 	cmd.Flags().StringVar(&execCmd, "exec", "", "shell command run per message, message JSON on stdin; ack on exit 0")
 	return cmd
 }

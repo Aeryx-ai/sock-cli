@@ -18,7 +18,7 @@ func newTokenCmd(app *App) *cobra.Command {
 			"is \"<directory> <user>@<host>\". Progress goes to stderr. Like --as-puppet it ignores --token and --url.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			cfg, err := app.projectToken(cmd.Context(), project, name, cmd.ErrOrStderr())
+			cfg, err := app.projectToken(cmd.Context(), project, name, true, cmd.ErrOrStderr())
 			if err != nil {
 				return err
 			}
