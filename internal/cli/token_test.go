@@ -90,7 +90,8 @@ func TestTokenName(t *testing.T) {
 
 func TestTokenRefusesFlagCredentials(t *testing.T) {
 	app, dir := tokenApp(t, socktest.New(t), map[string]string{"SOCK_TOKEN": socktest.MachineKeyToken})
-	if out, _, err := run(t, app, nil, "token", "--project", dir, "--token", socktest.Token); err == nil || out != "" {
-		t.Fatalf("--token accepted: stdout %q err %v", out, err)
+	out, _, err := run(t, app, nil, "token", "--project", dir, "--token", socktest.Token)
+	if err == nil || out != "" || strings.Contains(err.Error(), "--as-puppet") || !strings.Contains(err.Error(), "drop --token and --url") {
+		t.Fatalf("--token accepted or misworded: stdout %q err %v", out, err)
 	}
 }

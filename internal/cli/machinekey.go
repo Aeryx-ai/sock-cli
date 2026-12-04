@@ -128,7 +128,7 @@ func newPuppetEnsureCmd(app *App) *cobra.Command {
 		Use:   "ensure <dir>",
 		Short: "Make the project's puppet with your machine key and print where its token is kept",
 		Long: "With a machine key as the token (SOCK_TOKEN=sock_mk_…), make the puppet for the project that holds <dir> " +
-			"(the repository, every worktree sharing one), named \"<project> on <host>\", or reuse the cached one. " +
+			"(the repository, every worktree sharing one), named \"<project> on <host>\" (outside git \"<dir> <user>@<host>\", as sock-mcp names it), or reuse the cached one. " +
 			"Puppets of repositories that no longer exist are erased first. Prints the path of the file that holds the " +
 			"puppet's token (mode 600); the token is not printed.",
 		Args: cobra.ExactArgs(1),
@@ -148,6 +148,7 @@ func newPuppetEnsureCmd(app *App) *cobra.Command {
 				API:  client.NewPuppetAPI(c, app.Retrier),
 				Dir:  client.ProjectsDir(app.Getenv, cfg.Config),
 				Host: client.ShortHost(),
+				User: client.ShortUser(),
 				Log:  func(f string, a ...any) { _, _ = fmt.Fprintln(cmd.ErrOrStderr(), line(fmt.Sprintf(f, a...))) },
 			}
 			// a cached token the hub rejects (the puppet was erased) is replaced

@@ -29,10 +29,10 @@ func newEnrollmentKeyCmd(app *App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			warn(cmd.ErrOrStderr(), "any previous enrollment key is now revoked")
 			if app.jsonOut {
 				return app.printer().json(cmd.OutOrStdout(), res)
 			}
-			warn(cmd.ErrOrStderr(), "any previous enrollment key is now revoked")
 			return printToken(cmd, res.GetToken(), res.GetDevice().GetId())
 		},
 	}

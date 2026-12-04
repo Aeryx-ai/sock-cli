@@ -41,3 +41,11 @@ func TestEnrollmentKeyCreateNeedsRecentSignIn(t *testing.T) {
 		t.Fatalf("stdout %q err %v", out, err)
 	}
 }
+
+func TestEnrollmentKeyCreateJSONWarns(t *testing.T) {
+	app, _ := signedIn(t)
+	out, errOut := mustRun(t, app, "--json", "enrollment-key", "create")
+	if !strings.Contains(out, socktest.EnrollmentKeyToken) || !strings.Contains(errOut, "any previous enrollment key is now revoked") {
+		t.Fatalf("stdout %q stderr %q", out, errOut)
+	}
+}

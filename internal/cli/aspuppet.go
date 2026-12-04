@@ -45,12 +45,12 @@ func (a *App) puppetClients(ctx context.Context, project string, trustCache bool
 	return c, recheck, err
 }
 
-// puppetOptions are the options --as-puppet and sock token resolve a puppet
-// under. The server and credential come from SOCK_TOKEN or the config file, as
+// puppetOptions are the options --as-puppet, token, notify, ask and listen
+// --project resolve a puppet under. The server and credential come from SOCK_TOKEN or the config file, as
 // sock-mcp takes them, so --token and --url are refused.
 func (a *App) puppetOptions(project string, trustCache bool, stderr io.Writer) (client.PuppetOptions, error) {
 	if a.flagToken != "" || a.flagURL != "" {
-		return client.PuppetOptions{}, errors.New("--as-puppet takes the server and credential as sock-mcp does, from SOCK_TOKEN or the config file; drop --token and --url")
+		return client.PuppetOptions{}, errors.New("a puppet's server and credential come from SOCK_TOKEN or the config file, as sock-mcp takes them; drop --token and --url")
 	}
 	return client.PuppetOptions{
 		Getenv:        a.Getenv,
