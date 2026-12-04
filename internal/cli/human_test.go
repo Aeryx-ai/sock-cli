@@ -583,7 +583,9 @@ func TestMachineKeyUseSavesTheKeyFromStdin(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(app.ConfigPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(app.ConfigPath, []byte("token = \"sock_st_human_secret\"\n"), 0o600); err != nil {
+	// the file names its server: one with no url is DefaultURL's, and a key
+	// for another server must not redirect the human's token
+	if err := os.WriteFile(app.ConfigPath, []byte(fmt.Sprintf("url = %q\ntoken = \"sock_st_human_secret\"\n", srv.URL)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	out, errOut, err := run(t, app, strings.NewReader(socktest.MachineKeyToken+"\n"), "machine-key", "use")
