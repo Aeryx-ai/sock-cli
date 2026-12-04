@@ -372,15 +372,11 @@ func (a *App) switchServer(cmd *cobra.Command, cfg config.Config) error {
 		}
 	}
 	file := cfg
-	file.URL, file.AccessGate = fc.URL, strings.TrimSpace(fc.AccessGate)
-	if file.URL == "" && len(creds) > 0 {
-		file.URL = config.DefaultURL
-	}
-	if (file.URL == "" || client.SameServer(file.URL, cfg.URL)) && (file.AccessGate == "" || file.AccessGate == cfg.AccessGate) {
+	file.URL, file.AccessGate = client.FileServerURL(fc), strings.TrimSpace(fc.AccessGate)
+	// a file with neither url nor credential may take any server
+	anyServer := fc.URL == "" && len(creds) == 0
+	if (anyServer || client.SameServer(file.URL, cfg.URL)) && (file.AccessGate == "" || file.AccessGate == cfg.AccessGate) {
 		return nil
-	}
-	if file.URL == "" {
-		file.URL = config.DefaultURL
 	}
 	// gone: rejected as discardable says, or the server unreachable
 	gone := make([]bool, len(creds))

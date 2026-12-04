@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
+	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/durationpb"
 
@@ -1122,5 +1124,43 @@ func TestLoginRenamesARetiredHub(t *testing.T) {
 	}
 	if fc, _ := client.LoadFileConfig(app.ConfigPath); fc.URL != srv.URL || fc.Token != socktest.HumanToken {
 		t.Fatalf("config %+v", fc)
+	}
+}
+
+// switchServer's choice for files that need no credential check: a file with
+// neither url nor credential takes any server unless its gate differs, and one
+// whose gate differs is moved aside
+func TestSwitchServerWithoutCredentials(t *testing.T) {
+	for _, tc := range []struct {
+		name, file string
+		gate       string
+		switched   bool
+	}{
+		{"empty", "", "", false},
+		{"same gate, no url", "access_gate = \"g1\"\n", "g1", false},
+		{"other gate, no url", "access_gate = \"g1\"\n", "g2", true},
+		{"same url", "url = \"https://hub.example\"\n", "", false},
+		{"other url", "url = \"https://other.example\"\n", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := socktest.New(t)
+			app := humanApp(t, srv, nil)
+			if err := os.MkdirAll(filepath.Dir(app.ConfigPath), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(app.ConfigPath, []byte(tc.file), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cmd := &cobra.Command{}
+			var errOut bytes.Buffer
+			cmd.SetErr(&errOut)
+			cmd.SetContext(t.Context())
+			if err := app.switchServer(cmd, config.Config{Config: client.Config{URL: "https://hub.example", AccessGate: tc.gate}}); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(errOut.String(), "switched the config file"); got != tc.switched {
+				t.Fatalf("switched %v, want %v; stderr %q", got, tc.switched, errOut.String())
+			}
+		})
 	}
 }
