@@ -161,9 +161,8 @@ func SetNewToken(path, token, url, gate string) error {
 		if s, _ := m["token"].(string); strings.TrimSpace(s) != "" {
 			return ErrTokenExists
 		}
-		fileURL, _ := m["url"].(string)
-		fileGate, _ := m["access_gate"].(string)
-		if why := client.ServerConflict(fileURL, fileGate, url, gate); why != "" {
+		// a file with a credential and no url is DefaultURL's
+		if why := client.ServerConflictIn(m, url, gate); why != "" {
 			return errors.New(why)
 		}
 		m["token"] = token
@@ -182,9 +181,15 @@ func SetNewToken(path, token, url, gate string) error {
 // sock-mcp reads the URL and access gate from the same file, so a key the file
 // lacks is filled with the url and gate the token was minted against. A key it
 // has is left alone: PuppetFileConflict refuses before a token is minted for a
-// different one.
+// different one, and the same check refuses here on the file as rewritten.
 func SetPuppetToken(path, token, url, gate string) error {
 	return client.RewriteConfig(path, func(m map[string]any) error {
+		// the puppet_token replaced goes nowhere; the file's other
+		// credentials must not be redirected by filling url
+		delete(m, "puppet_token")
+		if why := client.ServerConflictIn(m, url, gate); why != "" {
+			return errors.New(why)
+		}
 		m["puppet_token"] = token
 		client.FillServer(m, url, gate)
 		return nil
@@ -199,7 +204,8 @@ func PuppetFileConflict(path, url, gate string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return client.ServerConflict(f.URL, f.AccessGate, url, gate), nil
+	f.PuppetToken = "" // replaced, as SetPuppetToken does
+	return client.FileServerConflict(f, url, gate), nil
 }
 
 // SwitchServer empties the config file of its server, url, access_gate and

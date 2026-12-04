@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -87,3 +88,33 @@ func TestRewriteParseErrorHidesContents(t *testing.T) {
 
 // A file holding a credential names its server even without url: the
 // default, so a command at another server never sends it there.
+
+// A file holding a credential and no url is DefaultURL's: a token for another
+// server must not fill url there and redirect the file's credentials.
+func TestWritersRefuseToRedirectAFileWithNoURL(t *testing.T) {
+	for _, body := range []string{"machine_key = \"sock_mk_m_secret\"\n", "puppet_token = \"sock_pt_p_secret\"\n", "access_gate = \"g\"\n"} {
+		p := writeFile(t, 0o600, body)
+		if err := SetNewToken(p, "sock_st_dev_secret", "https://x.example", "g"); err == nil {
+			t.Errorf("%q: SetNewToken filled url", body)
+		}
+		if strings.HasPrefix(body, "puppet_token") {
+			continue // puppets use replaces it: nothing is left to redirect
+		}
+		if why, err := PuppetFileConflict(p, "https://x.example", "g"); err != nil || why == "" {
+			t.Errorf("%q: PuppetFileConflict = %q, %v", body, why, err)
+		}
+		if err := SetPuppetToken(p, "sock_pt_new_secret", "https://x.example", "g"); err == nil {
+			t.Errorf("%q: SetPuppetToken filled url", body)
+		}
+		if b, _ := os.ReadFile(p); string(b) != body {
+			t.Errorf("%q: file changed to %q", body, b)
+		}
+	}
+	// a file with no credential, or only the puppet token replaced, takes the server
+	for _, body := range []string{"message_owner = true\n", "puppet_token = \"sock_pt_p_secret\"\n"} {
+		p := writeFile(t, 0o600, body)
+		if err := SetPuppetToken(p, "sock_pt_new_secret", "https://x.example", ""); err != nil {
+			t.Fatalf("%q: %v", body, err)
+		}
+	}
+}

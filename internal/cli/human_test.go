@@ -415,7 +415,8 @@ func TestPuppetsUseWritesThePuppetTokenToTheConfigFile(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(app.ConfigPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(app.ConfigPath, []byte("token = \"sock_st_human_secret\"\n"), 0o600); err != nil {
+	// the file names its server: with no url it is DefaultURL's
+	if err := os.WriteFile(app.ConfigPath, []byte(fmt.Sprintf("url = %q\ntoken = \"sock_st_human_secret\"\n", app.Getenv("SOCK_URL"))), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	out, errOut := mustRun(t, app, "puppets", "use", "p-1")
@@ -455,6 +456,29 @@ func TestPuppetsUseRefusesAFileURLThatIsNotTheMintingURL(t *testing.T) {
 	_, _, err := run(t, app, nil, "puppets", "use", "p-1")
 	if err == nil || !strings.Contains(err.Error(), "other.example") && !strings.Contains(err.Error(), "url") {
 		t.Fatalf("err = %v", err)
+	}
+	if n := len(srv.CallsTo("MintPuppetToken")); n != 0 {
+		t.Fatalf("minted %d tokens before refusing", n)
+	}
+	if b, _ := os.ReadFile(app.ConfigPath); string(b) != body {
+		t.Fatalf("file changed: %q", b)
+	}
+}
+
+// A file holding a machine key and no url is DefaultURL's: a puppet token
+// minted elsewhere must not fill url there and redirect the machine key.
+func TestPuppetsUseRefusesAFileWithNoURLHoldingACredential(t *testing.T) {
+	app, srv := signedIn(t)
+	app.ConfigPath = filepath.Join(t.TempDir(), "sock", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(app.ConfigPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := "machine_key = \"sock_mk_m_secret\"\n"
+	if err := os.WriteFile(app.ConfigPath, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run(t, app, nil, "puppets", "use", "p-1"); err == nil {
+		t.Fatal("saved a puppet token for another server")
 	}
 	if n := len(srv.CallsTo("MintPuppetToken")); n != 0 {
 		t.Fatalf("minted %d tokens before refusing", n)
